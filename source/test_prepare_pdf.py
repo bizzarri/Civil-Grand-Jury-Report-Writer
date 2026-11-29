@@ -55,8 +55,8 @@ class PrepareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source, candidate, repeated = (Path(tmp) / name for name in ("source.pdf", "out.pdf", "again.pdf"))
             fixture(source)
-            self.assertEqual(prepare(source, candidate), [])
-            self.assertEqual(prepare(candidate, repeated), [])
+            self.assertEqual(prepare(source, candidate), ([], []))
+            self.assertEqual(prepare(candidate, repeated), ([], []))
             first, last = PdfReader(candidate), PdfReader(repeated)
             for pdf in (first, last):
                 self.assertEqual(pdf.pages[0]["/Annots"][0].get_object()["/Contents"], "See Finding F1")
@@ -67,7 +67,7 @@ class PrepareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source, candidate = (Path(tmp) / name for name in ("source.pdf", "out.pdf"))
             fixture(source, "click here")
-            self.assertEqual(prepare(source, candidate), [1])
+            self.assertEqual(prepare(source, candidate), ([1], []))
             result = PdfReader(candidate)
             self.assertNotIn("/Contents", result.pages[0]["/Annots"][0].get_object())
 
@@ -97,7 +97,7 @@ class PrepareTests(unittest.TestCase):
             env["PATH"] = ""
             result = subprocess.run(HELPER + [str(source), str(candidate), str(report)], env=env,
                                     timeout=60, capture_output=True, check=True)
-            self.assertEqual(json.loads(result.stdout), {"ok": True, "linkPages": []})
+            self.assertEqual(json.loads(result.stdout), {"ok": True, "linkPages": [], "contentNotes": []})
             pdf = PdfReader(candidate)
             self.assertEqual(pdf.pages[0]["/Annots"][0].get_object()["/Contents"], "See Finding F1")
             self.assertIn(b"<pdfuaid:part>1</pdfuaid:part>", pdf.trailer["/Root"]["/Metadata"].get_data())
@@ -105,6 +105,49 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(pdf.xmp_metadata.dc_title, {"x-default": title})
             self.assertTrue(pdf.root_object["/ViewerPreferences"]["/DisplayDocTitle"].value)
             self.assertTrue(pdf.root_object["/ViewerPreferences"]["/FitWindow"].value)
+
+    def test_figure_and_table_tags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, candidate = (Path(tmp) / name for name in ("source.pdf", "out.pdf"))
+            writer = PdfWriter()
+            writer.add_metadata({"/Title": "Figures and tables"})
+            writer.add_blank_page(width=612, height=792)
+            page = writer.add_blank_page(width=612, height=792).indirect_reference
+
+            def tag(role, *kids, **attrs):
+                return writer._add_object(pdf_dict(S=NameObject("/" + role), K=ArrayObject(kids), **attrs))
+
+            heading = tag("TH", A=pdf_dict(O=NameObject("/Layout"), Width=NumberObject(100)))
+            described = tag("Photo", Alt=TextStringObject("Road map"))
+            simple = tag("Table", tag("THead", tag("TR", heading, tag("TH"))),
+                         tag("TBody", tag("TR", tag("TD", described), tag("TD"))))
+            spanning = tag("TH", A=pdf_dict(O=NameObject("/Table"), ColSpan=NumberObject(2)))
+            complex_table = tag("Table", tag("TR", spanning), tag("TR", tag("TD"), tag("TD")), Pg=page)
+            headerless = tag("Table", tag("TR", tag("TD")), Pg=page)
+            missing = tag("Figure", pdf_dict(Type=NameObject("/MCR"), Pg=page, MCID=NumberObject(0)))
+            root = pdf_dict(RoleMap=pdf_dict(Photo=NameObject("/Figure")),
+                            K=tag("Document", simple, complex_table, headerless, missing))
+            writer.root_object[NameObject("/StructTreeRoot")] = writer._add_object(root)
+            writer.write(source)
+
+            links, notes = prepare(source, candidate)
+            self.assertEqual(links, [])
+            self.assertEqual(notes, [
+                "Add alt text to informative images or mark decorative images in Word (PDF page 2).",
+                "Check which table headers apply to each data cell (PDF page 2).",
+                "Mark the table header row in Word and check its PDF tags (PDF page 2).",
+            ])
+            pdf = PdfReader(candidate)
+            tables = pdf.root_object["/StructTreeRoot"]["/K"]["/K"]
+            header = tables[0].get_object()["/K"][0].get_object()["/K"][0].get_object()["/K"][0].get_object()
+            self.assertEqual(header["/A"][0]["/Width"], 100)
+            self.assertEqual(header["/A"][1]["/Scope"], "/Column")
+            merged = tables[1].get_object()["/K"][0].get_object()["/K"][0].get_object()
+            self.assertNotIn("/Scope", merged["/A"])
+            self.assertEqual(merged["/A"]["/ColSpan"], 2)
+            body = tables[0].get_object()["/K"][1].get_object()["/K"][0].get_object()
+            figure = body["/K"][0].get_object()["/K"][0].get_object()
+            self.assertEqual(figure["/Alt"], "Road map")
 
     def test_pdf_title_and_translations_are_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -247,12 +247,153 @@ def fill_link_contents(writer):
     return sorted(link_pages)
 
 
+def check_figures_and_tables(writer):
+    root = writer.root_object["/StructTreeRoot"]
+    role_map = root.get("/RoleMap", DictionaryObject()).get_object()
+    class_map = root.get("/ClassMap", DictionaryObject()).get_object()
+    page_numbers = {page.indirect_reference: index for index, page in enumerate(writer.pages, 1)}
+    findings = {}
+
+    def role(tag):
+        name = tag.get("/S")
+        seen = set()
+        while name in role_map and name not in seen:
+            seen.add(name)
+            name = role_map[name]
+        return name
+
+    def children(tag):
+        for item in objects(tag.get("/K")):
+            if not isinstance(item, DictionaryObject):
+                continue
+            if "/S" in item:
+                yield item
+            elif item.get("/Type") == "/StructElem":
+                raise ReviewError("Word exported a damaged PDF structure tag.")
+
+    def table_attrs(cell):
+        attrs = objects(cell.get("/A"))
+        for name in objects(cell.get("/C")):
+            if isinstance(name, NameObject):
+                attrs.extend(objects(class_map.get(name)))
+        return [item for item in attrs
+                if isinstance(item, DictionaryObject) and item.get("/O") == "/Table"]
+
+    def identify_pages(tag, inherited_page, depth):
+        if depth > 128:
+            raise ReviewError("Word exported a PDF with tags nested too deeply to review.")
+        page = tag.raw_get("/Pg") if "/Pg" in tag else inherited_page
+        pages = {page_numbers[page]} if page in page_numbers else set()
+        for item in objects(tag.get("/K")):
+            if isinstance(item, DictionaryObject):
+                pages.update(identify_pages(item, page, depth + 1))
+        return pages
+
+    def flag(message, tag, page):
+        pages = identify_pages(tag, page, 0)
+        findings.setdefault(message, set()).update(pages or {None})
+
+    def check_table(table, page):
+        rows = []
+        regular = True
+        for member in children(table):
+            if role(member) in ("/THead", "/TBody", "/TFoot"):
+                rows.extend(children(member))
+            elif role(member) == "/TR":
+                rows.append(member)
+            elif role(member) != "/Caption":
+                regular = False
+        if not rows or any(role(row) != "/TR" for row in rows):
+            flag("Check table structure and header rows", table, page)
+            return
+        cells_by_row = [list(children(row)) for row in rows]
+        headers = [cell for row in cells_by_row for cell in row if role(cell) == "/TH"]
+        if not headers:
+            flag("Mark the table header row in Word and check its PDF tags", table, page)
+            return
+
+        attrs_by_cell = {id(cell): table_attrs(cell) for row in cells_by_row for cell in row}
+        all_attrs = [attr for attrs in attrs_by_cell.values() for attr in attrs]
+        referenced_ids = {entry for attr in all_attrs for entry in objects(attr.get("/Headers"))
+                          if isinstance(entry, (str, bytes)) and entry}
+        # Only infer column scope for an explicitly tagged first header row in a rectangular,
+        # unmerged table with no row headers or explicit header associations.
+        width = len(cells_by_row[0])
+        simple_columns = (
+            regular and len(rows) > 1 and width > 0
+            and all(len(row) == width for row in cells_by_row)
+            and all(role(cell) == "/TH" for cell in cells_by_row[0])
+            and all(role(cell) == "/TD" for row in cells_by_row[1:] for cell in row)
+            and all("/Headers" not in attr and attr.get("/RowSpan", 1) == 1
+                    and attr.get("/ColSpan", 1) == 1
+                    and attr.get("/Scope", "/Column") == "/Column" for attr in all_attrs)
+        )
+        unresolved = False
+        for header in headers:
+            attrs = attrs_by_cell[id(header)]
+            scopes = {attr.get("/Scope") for attr in attrs if "/Scope" in attr}
+            if len(scopes) == 1 and scopes <= {"/Row", "/Column", "/Both"}:
+                continue
+            if header.get("/ID") in referenced_ids:
+                continue
+            if simple_columns:
+                scope = DictionaryObject({
+                    NameObject("/O"): NameObject("/Table"),
+                    NameObject("/Scope"): NameObject("/Column"),
+                })
+                # Retain existing attributes, including any revision numbers in an array.
+                existing = objects(header.get("/A"))
+                direct_table = [attr for attr in existing if isinstance(attr, DictionaryObject)
+                                and attr.get("/O") == "/Table"]
+                if len(direct_table) == 1:
+                    direct_table[0][NameObject("/Scope")] = NameObject("/Column")
+                else:
+                    header[NameObject("/A")] = ArrayObject(existing + [scope]) if existing else scope
+            else:
+                unresolved = True
+        if unresolved:
+            flag("Check which table headers apply to each data cell", table, page)
+
+    def walk(tag, page=None, depth=0):
+        if depth > 128:
+            raise ReviewError("Word exported a PDF with tags nested too deeply to review.")
+        if "/Pg" in tag:
+            page = tag.raw_get("/Pg")
+        name = role(tag)
+        if name == "/Figure" and not any(
+                isinstance(tag.get(key), str) and tag[key].strip() for key in ("/Alt", "/ActualText")):
+            flag("Add alt text to informative images or mark decorative images in Word", tag, page)
+        elif name == "/Table":
+            check_table(tag, page)
+        for child in children(tag):
+            walk(child, page, depth + 1)
+
+    walk(root)
+    messages = []
+    for message, numbers in sorted(findings.items()):
+        pages = sorted(number for number in numbers if number is not None)
+        label = "PDF page " if len(pages) == 1 else "PDF pages "
+        location = " (" + label + ", ".join(map(str, pages)) + ")" if pages else ""
+        if pages and None in numbers:
+            location += " and elsewhere in the PDF"
+        messages.append(message + location + ".")
+    return messages
+
+
+def objects(value):
+    if value is None:
+        return []
+    value = value.get_object()
+    return [item.get_object() for item in value] if isinstance(value, ArrayObject) else [value]
+
+
 def prepare(source, candidate, word_title=""):
     writer = PdfWriter(clone_from=source)
     link_pages = fill_link_contents(writer)
+    content_notes = check_figures_and_tables(writer)
     set_review_metadata(writer, word_title)
     writer.write(candidate)
-    return link_pages
+    return link_pages, content_notes
 
 
 def publication_word_copy(source, destination):
@@ -293,15 +434,15 @@ def main():
         source, candidate, report = sys.argv[1:]
         if source == "--publication-word-copy":
             publication_word_copy(candidate, report)
-            link_pages = []
+            link_pages, content_notes = [], []
         else:
-            link_pages = prepare(source, candidate, read_word_title(report))
+            link_pages, content_notes = prepare(source, candidate, read_word_title(report))
     except ReviewError as exc:
         result = {"ok": False, "message": str(exc)}
     except Exception:
         result = {"ok": False, "message": "The report could not be prepared. Ask the reviewer to check the Word file."}
     else:
-        result = {"ok": True, "linkPages": link_pages}
+        result = {"ok": True, "linkPages": link_pages, "contentNotes": content_notes}
     print(json.dumps(result))
     return 0 if result["ok"] else 1
 

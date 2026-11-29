@@ -66,6 +66,7 @@ type Recommendation struct {
 	FindingIDs []string `json:"findingIds"`
 }
 type Draft struct {
+	CoverImage      *CoverImage       `json:"coverImage,omitempty"`
 	ID              string            `json:"id"`
 	Revision        int               `json:"revision"`
 	TemplateHash    string            `json:"templateHash"`
@@ -281,6 +282,19 @@ func (t *Template) exportReport(d Draft, confidential bool) ([]byte, error) {
 	}
 	first := prefixBlocks[0].Start
 	out.WriteString(t.document[:first])
+	var coverFile, coverType string
+	if cover := d.CoverImage; cover != nil {
+		cfg, format, err := cover.checkFile()
+		if err != nil {
+			return nil, err
+		}
+		if !cover.Decorative && strings.TrimSpace(cover.Alt) == "" {
+			return nil, errors.New("describe the cover image or mark it decorative")
+		}
+		coverFile = "media/report-cover." + format
+		coverType = "image/" + format
+		out.WriteString(cover.paragraph(cfg))
+	}
 	out.WriteString(para("Subtitle", d.Term+" "+d.County+" County Grand Jury"))
 	out.WriteString(para("Subtitle", "PUBLIC RELEASE DATE: "+d.ReleaseDate))
 	out.WriteString(para("Title", d.Title))
@@ -362,6 +376,16 @@ func (t *Template) exportReport(d Draft, confidential bool) ([]byte, error) {
 				return []byte("<dc:title>" + esc(d.Title) + "</dc:title>")
 			})
 		}
+		if coverFile != "" {
+			switch f.Name {
+			case "word/_rels/document.xml.rels":
+				relationship := fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="%s"/></Relationships>`, coverRelID, coverFile)
+				b = bytes.Replace(b, []byte("</Relationships>"), []byte(relationship), 1)
+			case "[Content_Types].xml":
+				contentType := fmt.Sprintf(`<Override PartName="/word/%s" ContentType="%s"/></Types>`, coverFile, coverType)
+				b = bytes.Replace(b, []byte("</Types>"), []byte(contentType), 1)
+			}
+		}
 		h := f.FileHeader
 		dst, e := w.CreateHeader(&h)
 		if e != nil {
@@ -369,6 +393,15 @@ func (t *Template) exportReport(d Draft, confidential bool) ([]byte, error) {
 		}
 		if _, e = dst.Write(b); e != nil {
 			return nil, e
+		}
+	}
+	if coverFile != "" {
+		entry, err := w.Create("word/" + coverFile)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := entry.Write(d.CoverImage.Data); err != nil {
+			return nil, err
 		}
 	}
 	if e = w.Close(); e != nil {
@@ -429,6 +462,11 @@ func validate(d Draft, t *Template) error {
 	return nil
 }
 func (s *Server) save(d *Draft) error {
+	if d.CoverImage != nil {
+		if _, _, err := d.CoverImage.config(); err != nil {
+			return err
+		}
+	}
 	d.Revision++
 	d.Updated = time.Now().UTC().Format(time.RFC3339)
 	b, e := json.MarshalIndent(d, "", "  ")

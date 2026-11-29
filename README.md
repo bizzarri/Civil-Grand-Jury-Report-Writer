@@ -39,9 +39,9 @@ Desktop drafts live at `%LOCALAPPDATA%\ReportInterview\Drafts`. Use **File → O
 
 ## Word export and accessibility
 
-The engine embeds the exact revised accessible template used by this project. It preserves all untouched Word package parts byte-for-byte, retains the template’s named styles and separate automatic F/R numbering, and creates recommendation hyperlinks to finding bookmarks. Only the report body and document title metadata are changed. Author instructions, unused placeholders, sample tables/images and empty optional sections are omitted.
+The engine embeds the exact revised accessible template used by this project. It preserves all untouched Word package parts byte-for-byte, retains the template’s named styles and separate automatic F/R numbering, and creates recommendation hyperlinks to finding bookmarks. The export updates the report body and document title metadata, and embeds the cover image if you choose one. Author instructions, unused placeholders, sample tables/images and empty optional sections are omitted.
 
-This version supports **narrative text and structured findings/recommendations**. Add nested discussion headings, accessible tables, figures, attachments and automatic contents in Word after export. Required/invited response wording, recipients, deadlines and manually entered F/R references need author review; legal requirements are not calculated automatically.
+In **Report details**, choose an optional PNG or JPEG cover image up to 2 MB and 4,096 pixels per side. It appears centered above the report headings. Describe what it conveys in **Cover image alt text**, or mark it decorative if it adds no information. The image is saved with the local draft. Add nested discussion headings, tables, additional figures, attachments and automatic contents in Word after export. In Word, give informative figures alt text and designate the first row of a data table as its header row. Required/invited response wording, recipients, deadlines and manually entered F/R references need author review; legal requirements are not calculated automatically.
 
 Run Word’s Accessibility Checker and arrange review of the exact final public PDF with the responsible court. Preserving source features does not establish accessibility conformance. See [template provenance](NOTICE.md) and [validation limits](docs/VALIDATION.md).
 
@@ -52,7 +52,7 @@ Run Word’s Accessibility Checker and arrange review of the exact final public 
 3. Open the saved PDF in **Acrobat Pro**. Run **Check for accessibility** and complete the manual checks. Then run **Print Production → Preflight → Verify compliance with PDF/UA-1 (syntax checks only)** in the **PDF Standards** library.
 4. Fix any issues and recheck the saved PDF. For issues in the report itself, correct the Word file and prepare a fresh PDF.
 
-The app uses desktop Microsoft Word to export a tagged PDF with heading bookmarks, carries over the document title, sets it to display in Acrobat, adds the PDF/UA-1 identifier, and fills missing link descriptions where it can identify the link. When a link needs a description, the app lists the affected PDF pages for the reviewer. Preparation runs on the PC and requires desktop Word. The reviewer uses Acrobat Pro. This workflow requires neither Java nor veraPDF.
+The app uses desktop Microsoft Word to export a tagged PDF with heading bookmarks, carries over the document title, sets it to display in Acrobat, adds the PDF/UA-1 identifier, and fills missing link descriptions where it can identify the link. Both PDF commands preserve the figures, tables and tags Word exports. The app fills in missing column scope for clearly tagged simple tables and flags figures without descriptions and tables with header tagging that needs review. It lists the affected PDF pages when available. Correct issues in the Word report and prepare the PDF again. Preparation runs on the PC and requires desktop Word. The reviewer uses Acrobat Pro. This workflow requires neither Java nor veraPDF.
 
 ### Prepare the publication copy
 

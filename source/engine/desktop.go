@@ -66,10 +66,17 @@ func (s *Server) execute(q Request) (Result, error) {
 				if e != nil {
 					return result, fmt.Errorf("cannot read draft %s: %w", f.Name(), e)
 				}
+				d.CoverImage = nil // The picker only needs draft summaries.
 				result.Drafts = append(result.Drafts, d)
 			}
 		}
 		sort.Slice(result.Drafts, func(i, j int) bool { return result.Drafts[i].Updated > result.Drafts[j].Updated })
+	case "check-cover-image":
+		if q.Draft.CoverImage == nil {
+			return result, errors.New("choose a cover image")
+		}
+		_, _, err := q.Draft.CoverImage.checkFile()
+		return result, err
 	case "new":
 		d := Draft{ID: newID(), TemplateHash: s.template.Hash, Answers: map[string]string{}, Findings: []Finding{}, Recommendations: []Recommendation{}}
 		if e := s.save(&d); e != nil {
@@ -141,7 +148,7 @@ func runEngine(in io.Reader, out io.Writer) {
 			}
 		}()
 		var q Request
-		dec := json.NewDecoder(io.LimitReader(in, 4<<20))
+		dec := json.NewDecoder(io.LimitReader(in, 16<<20))
 		dec.DisallowUnknownFields()
 		if e := dec.Decode(&q); e != nil {
 			result.Error = "invalid request: " + e.Error()

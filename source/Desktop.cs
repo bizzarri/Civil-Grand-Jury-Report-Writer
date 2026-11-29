@@ -132,6 +132,7 @@ public sealed partial class ReportForm:Form {
  void RenderCoverImage()
  {
   Note(fields,"Cover image (optional)",true);
+  Note(fields,"Choose a PNG or JPEG up to 40 MB. Large images are resized automatically.");
   CoverImage image=draft.coverImage;
   if(image==null)
   {
@@ -165,17 +166,10 @@ public sealed partial class ReportForm:Form {
  }
  internal void SetCoverImage(string path)
  {
-  using(var file=File.OpenRead(path))
-  using(var reader=new BinaryReader(file))
-  {
-   long length=file.Length;
-   if(length>2*1024*1024)throw new IOException("Choose a cover image up to 2 MB.");
-   byte[] bytes=reader.ReadBytes((int)length);
-   if(bytes.Length!=length)throw new IOException("The cover image changed while it was being read. Please choose it again.");
-   var image=new CoverImage{name=Path.GetFileName(path),data=Convert.ToBase64String(bytes)};
-   engine.Call("check-cover-image",new Draft{coverImage=image});
-   draft.coverImage=image;
-  }
+  byte[] bytes=CoverImageImport.Read(path);
+  var image=new CoverImage{name=Path.GetFileName(path),data=Convert.ToBase64String(bytes)};
+  engine.Call("check-cover-image",new Draft{coverImage=image});
+  draft.coverImage=image;
   Changed();
   Render();
  }
@@ -217,9 +211,48 @@ static class Program {
   using(var bitmap=new Bitmap(96,48))
    bitmap.Save(path,System.Drawing.Imaging.ImageFormat.Png);
   form.SetCoverImage(path);
+  if(form.CurrentDraft.coverImage.data!=Convert.ToBase64String(File.ReadAllBytes(path)))
+   throw new Exception("Small cover image was re-encoded");
   ((Button)form.FindAccessible("Remove cover image")).PerformClick();
   if(form.CurrentDraft.coverImage!=null)throw new Exception("Remove cover image failed");
+  File.Delete(path);
+
+  string jpegPath=Path.Combine(work,"synthetic-wide-cover.jpg");
+  using(var bitmap=new Bitmap(4800,2400))
+   bitmap.Save(jpegPath,System.Drawing.Imaging.ImageFormat.Jpeg);
+  form.SetCoverImage(jpegPath);
+  using(var stream=new MemoryStream(Convert.FromBase64String(form.CurrentDraft.coverImage.data)))
+  using(var image=Image.FromStream(stream))
+  {
+   if(image.Width!=1800||image.Height!=900||!image.RawFormat.Equals(System.Drawing.Imaging.ImageFormat.Jpeg))
+    throw new Exception("Large JPEG did not retain its proportions and format");
+  }
+  File.Delete(jpegPath);
+
+  // Random pixels keep the PNG larger than the old import limit.
+  using(var bitmap=new Bitmap(2400,1600,System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+  {
+   var data=bitmap.LockBits(new Rectangle(Point.Empty,bitmap.Size),System.Drawing.Imaging.ImageLockMode.WriteOnly,bitmap.PixelFormat);
+   try
+   {
+    byte[] pixels=new byte[data.Stride*data.Height];
+    new Random(123).NextBytes(pixels);
+    for(int i=3;i<pixels.Length;i+=4)pixels[i]=128;
+    System.Runtime.InteropServices.Marshal.Copy(pixels,0,data.Scan0,pixels.Length);
+   }
+   finally{bitmap.UnlockBits(data);}
+   bitmap.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+  }
+  if(new FileInfo(path).Length<=CoverImageImport.StoredByteLimit)
+   throw new Exception("Test PNG must exceed the draft image limit");
   form.SetCoverImage(path);
+  using(var stream=new MemoryStream(Convert.FromBase64String(form.CurrentDraft.coverImage.data)))
+  using(var image=new Bitmap(stream))
+  {
+   if(stream.Length>CoverImageImport.StoredByteLimit||image.Width>CoverImageImport.MaxEdge||
+      Math.Abs(image.Width*2-image.Height*3)>2||image.GetPixel(image.Width/2,image.Height/2).A!=128)
+    throw new Exception("Large PNG did not retain its proportions and transparency within the draft limit");
+  }
   fill("Cover image alt text","Synthetic cover image");
   File.Delete(path);
  }

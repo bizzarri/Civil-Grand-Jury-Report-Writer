@@ -149,6 +149,40 @@ class PrepareTests(unittest.TestCase):
             figure = body["/K"][0].get_object()["/K"][0].get_object()
             self.assertEqual(figure["/Alt"], "Road map")
 
+    def test_word_table_with_row_and_column_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            writer = PdfWriter()
+            writer.add_metadata({"/Title": "Synthetic report"})
+            writer.add_blank_page(width=612, height=792)
+
+            def node(tag, *kids):
+                return writer._add_object(pdf_dict(S=NameObject("/" + tag), K=ArrayObject(kids)))
+
+            attributes = writer._add_object(pdf_dict(O=NameObject("/Table"), ColSpan=NumberObject(1)))
+            column_headers = [node("TH") for _ in range(6)]
+            row_headers = [node("TH") for _ in range(3)]
+            for header in column_headers + row_headers:
+                header.get_object()[NameObject("/A")] = attributes
+            table = node("Table",
+                         node("THead", node("TR", *column_headers)),
+                         node("TBody", *(node("TR", header, *(node("TD") for _ in range(5)))
+                                         for header in row_headers)))
+            writer.root_object[NameObject("/StructTreeRoot")] = writer._add_object(pdf_dict(K=table))
+            writer.write(root / "input.pdf")
+
+            self.assertEqual(prepare(root / "input.pdf", root / "result.pdf"), ([], []))
+            self.assertEqual(prepare(root / "result.pdf", root / "again.pdf"), ([], []))
+            pdf = PdfReader(root / "again.pdf")
+            groups = pdf.root_object["/StructTreeRoot"]["/K"]["/K"]
+            for group, scope in zip(groups, ("/Column", "/Row")):
+                for row in group.get_object()["/K"]:
+                    headers = [cell.get_object() for cell in row.get_object()["/K"]
+                               if cell.get_object()["/S"] == "/TH"]
+                    for cell in headers:
+                        self.assertEqual(cell["/A"]["/Scope"], scope)
+                        self.assertEqual(cell["/A"]["/ColSpan"], 1)
+
     def test_pdf_title_and_translations_are_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

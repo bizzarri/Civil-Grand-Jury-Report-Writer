@@ -316,18 +316,30 @@ def check_figures_and_tables(writer):
         all_attrs = [attr for attrs in attrs_by_cell.values() for attr in attrs]
         referenced_ids = {entry for attr in all_attrs for entry in objects(attr.get("/Headers"))
                           if isinstance(entry, (str, bytes)) and entry}
-        # Only infer column scope for an explicitly tagged first header row in a rectangular,
-        # unmerged table with no row headers or explicit header associations.
+        inferred_scopes = {}
         width = len(cells_by_row[0])
-        simple_columns = (
-            regular and len(rows) > 1 and width > 0
-            and all(len(row) == width for row in cells_by_row)
-            and all(role(cell) == "/TH" for cell in cells_by_row[0])
-            and all(role(cell) == "/TD" for row in cells_by_row[1:] for cell in row)
-            and all("/Headers" not in attr and attr.get("/RowSpan", 1) == 1
-                    and attr.get("/ColSpan", 1) == 1
-                    and attr.get("/Scope", "/Column") == "/Column" for attr in all_attrs)
-        )
+        if (regular and len(rows) > 1 and width > 0
+                and all(len(row) == width for row in cells_by_row)
+                and all("/Headers" not in attr and attr.get("/RowSpan", 1) == 1
+                        and attr.get("/ColSpan", 1) == 1 for attr in all_attrs)):
+            top, *body = cells_by_row
+            # Word marks a first-column label as TH when the table has row headers.
+            # A labeled corner above those labels can itself be a column header.
+            row_headers = (width > 1 and all(role(row[0]) == "/TH" for row in body)
+                           and all(role(cell) == "/TD" for row in body for cell in row[1:]))
+            column_headers = all(role(cell) == "/TH" for cell in top)
+            if row_headers and all(role(cell) == "/TH" for cell in top[1:]) and role(top[0]) in ("/TH", "/TD"):
+                inferred_scopes.update((id(cell), "/Column") for cell in top if role(cell) == "/TH")
+                inferred_scopes.update((id(row[0]), "/Row") for row in body)
+            elif column_headers and all(role(cell) == "/TD" for row in body for cell in row):
+                inferred_scopes.update((id(cell), "/Column") for cell in top)
+
+        # Existing author-defined scopes take precedence, including in tables whose
+        # header arrangement resembles one of the layouts above.
+        if any("/Scope" in attr and attr["/Scope"] != inferred_scopes.get(cell_id)
+               for cell_id, attrs in attrs_by_cell.items() for attr in attrs):
+            inferred_scopes.clear()
+
         unresolved = False
         for header in headers:
             attrs = attrs_by_cell[id(header)]
@@ -336,21 +348,26 @@ def check_figures_and_tables(writer):
                 continue
             if header.get("/ID") in referenced_ids:
                 continue
-            if simple_columns:
-                scope = DictionaryObject({
-                    NameObject("/O"): NameObject("/Table"),
-                    NameObject("/Scope"): NameObject("/Column"),
-                })
-                # Retain existing attributes, including any revision numbers in an array.
-                existing = objects(header.get("/A"))
-                direct_table = [attr for attr in existing if isinstance(attr, DictionaryObject)
-                                and attr.get("/O") == "/Table"]
-                if len(direct_table) == 1:
-                    direct_table[0][NameObject("/Scope")] = NameObject("/Column")
-                else:
-                    header[NameObject("/A")] = ArrayObject(existing + [scope]) if existing else scope
-            else:
+            scope = inferred_scopes.get(id(header))
+            if not scope:
                 unresolved = True
+                continue
+            # Copy direct attributes before changing them. Multiple cells can share the
+            # same attribute dictionary but need different scopes.
+            existing = objects(header.get("/A"))
+            table_indices = [index for index, attr in enumerate(existing)
+                             if isinstance(attr, DictionaryObject) and attr.get("/O") == "/Table"]
+            if len(table_indices) == 1:
+                index = table_indices[0]
+                updated = DictionaryObject(existing[index])
+                updated[NameObject("/Scope")] = NameObject(scope)
+                existing[index] = updated
+            else:
+                existing.append(DictionaryObject({
+                    NameObject("/O"): NameObject("/Table"),
+                    NameObject("/Scope"): NameObject(scope),
+                }))
+            header[NameObject("/A")] = existing[0] if len(existing) == 1 else ArrayObject(existing)
         if unresolved:
             flag("Check which table headers apply to each data cell", table, page)
 

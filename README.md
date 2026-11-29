@@ -48,7 +48,7 @@ Run Word’s Accessibility Checker and arrange review of the exact final public 
 ### Prepare the finished PDF for review
 
 1. Finish editing the exported report in desktop Word, run Word’s Accessibility Checker, then save and close the finished `.docx`.
-2. In Report Interview, choose **File → Prepare PDF for review**, select that Word file, and choose where to save the PDF.
+2. In Report Interview, choose **PDF → Prepare PDF for review**, select that Word file, and choose where to save the PDF. The PDF menu is available when no interview draft is open. You can also use the command in the **File** menu.
 3. Open the saved PDF in **Acrobat Pro**. Run **Check for accessibility** and complete the manual checks. Then run **Print Production → Preflight → Verify compliance with PDF/UA-1 (syntax checks only)** in the **PDF Standards** library.
 4. Fix any issues and recheck the saved PDF. For issues in the report itself, correct the Word file and prepare a fresh PDF.
 
@@ -56,7 +56,7 @@ The app uses desktop Microsoft Word to export a tagged PDF with heading bookmark
 
 ### Prepare the publication copy
 
-When the edits are complete, choose **File → Prepare PDF for publication** and select the finished Word file. The writer makes a clean PDF by removing its **CONFIDENTIAL DRAFT** watermark from a temporary Word copy. It preserves the original Word draft and any Word edits. **Prepare PDF for review** keeps the watermark if the selected Word draft has it. Run the final accessibility and publication checks on the exact clean PDF.
+When the edits are complete, choose **PDF → Prepare PDF for publication** and select the finished Word file. The writer makes a clean PDF by removing its **CONFIDENTIAL DRAFT** watermark from a temporary Word copy. It preserves the original Word draft and any Word edits. **Prepare PDF for review** keeps the watermark if the selected Word draft has it. Run the final accessibility and publication checks on the exact clean PDF.
 
 ## Build from source
 

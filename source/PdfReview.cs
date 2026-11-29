@@ -13,20 +13,12 @@ public sealed partial class ReportForm
 {
     private bool preparingPdf;
 
-    private void AddPdfReviewCommand(ToolStripMenuItem file)
+    private void AddPdfCommands(ToolStripMenuItem menu)
     {
-        file.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &review…", null, PreparePdfForReview));
-        file.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &publication…", null,
+        menu.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &review…", null,
+            delegate { PreparePdf(false); }));
+        menu.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &publication…", null,
             delegate { PreparePdf(true); }));
-        FormClosing += delegate(object sender, FormClosingEventArgs args)
-        {
-            if (preparingPdf) args.Cancel = true;
-        };
-    }
-
-    private void PreparePdfForReview(object sender, EventArgs args)
-    {
-        PreparePdf(false);
     }
 
     private async void PreparePdf(bool publication)

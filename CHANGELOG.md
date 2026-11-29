@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.0-beta.1
+
+- Show the four numbered report commands in the toolbar and explain the workflow under **Help → About**.
+- Add optional cover images with local resizing, alt text, or decorative marking.
+- Check PDF figure descriptions and table headers, and add missing row and column scope to simple tables with clear tags.
+- Upgrade earlier per-user MSI installs, retain drafts, and offer to launch Report Interview when installation finishes.
+
 ## 2.1.0-beta.2
 
 - Add **Prepare PDF for publication** to remove the writer’s draft watermark from a temporary Word copy.

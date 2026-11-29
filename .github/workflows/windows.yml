@@ -86,6 +86,16 @@ jobs:
           python ./source/verify_msi.py (Join-Path $env:RUNNER_TEMP 'report-msi-qa')
           if ($LASTEXITCODE -ne 0) { throw 'MSI verification failed' }
           Copy-Item (Join-Path $env:RUNNER_TEMP 'report-msi-qa/verification.json') test-results/
+      - name: Test upgrade from the released MSI and launch the installed application
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $qa = Join-Path $env:RUNNER_TEMP 'report-installer-upgrade'
+          gh release download v2.1.0-beta.2 --repo "${{ github.repository }}" --pattern "ReportInterview-2.1.0-beta.2-x64.msi" --dir "$qa"
+          if ($LASTEXITCODE -ne 0) { throw 'Previous release MSI download failed' }
+          python ./source/test_msi_upgrade.py (Join-Path $qa 'ReportInterview-2.1.0-beta.2-x64.msi') "$qa"
+          if ($LASTEXITCODE -ne 0) { throw 'Installer upgrade or launch test failed' }
       - name: Package portable application
         shell: pwsh
         run: |

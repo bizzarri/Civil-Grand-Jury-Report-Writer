@@ -13,20 +13,12 @@ public sealed partial class ReportForm
 {
     private bool preparingPdf;
 
-    private void AddPdfReviewCommand(ToolStripMenuItem file)
+    private void AddPdfCommands(ToolStripMenuItem menu)
     {
-        file.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &review…", null, PreparePdfForReview));
-        file.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &publication…", null,
+        menu.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &review…", null,
+            delegate { PreparePdf(false); }));
+        menu.DropDownItems.Add(new ToolStripMenuItem("Prepare PDF for &publication…", null,
             delegate { PreparePdf(true); }));
-        FormClosing += delegate(object sender, FormClosingEventArgs args)
-        {
-            if (preparingPdf) args.Cancel = true;
-        };
-    }
-
-    private void PreparePdfForReview(object sender, EventArgs args)
-    {
-        PreparePdf(false);
     }
 
     private async void PreparePdf(bool publication)
@@ -71,13 +63,14 @@ public sealed partial class ReportForm
             Enabled = false;
             UseWaitCursor = true;
             status.Text = "Preparing the PDF on this PC…";
-            int[] linkPages = await PdfReview.PrepareAsync(document, destination, publication);
+            PdfReview.PreparationResult result = await PdfReview.PrepareAsync(document, destination, publication);
             status.Text = preparedTitle;
-            string linkNote = linkPages.Length == 0 ? "" :
-                "\n\nCheck link descriptions on these PDF pages: " + String.Join(", ", linkPages) + ".";
+            string linkNote = result.linkPages.Length == 0 ? "" :
+                "\n\nCheck link descriptions on these PDF pages: " + String.Join(", ", result.linkPages) + ".";
+            string contentNote = result.contentNotes.Length == 0 ? "" : "\n\n" + String.Join("\n", result.contentNotes);
             MessageBox.Show(this, "Open the saved PDF in Acrobat Pro. Run Check for accessibility and complete the "
                 + "manual checks. In Print Production → Preflight, run Verify compliance with PDF/UA-1 (syntax checks only)."
-                + linkNote + "\n\n" + destination,
+                + linkNote + contentNote + "\n\n" + destination,
                 preparedTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception error)
@@ -101,11 +94,12 @@ internal static class PdfReview
         public bool ok { get; set; }
         public string message { get; set; }
         public int[] linkPages { get; set; }
+        public string[] contentNotes { get; set; }
     }
 
-    internal static Task<int[]> PrepareAsync(string document, string destination, bool publication)
+    internal static Task<PreparationResult> PrepareAsync(string document, string destination, bool publication)
     {
-        var completion = new TaskCompletionSource<int[]>();
+        var completion = new TaskCompletionSource<PreparationResult>();
         var worker = new Thread(delegate()
         {
             try
@@ -119,7 +113,7 @@ internal static class PdfReview
         return completion.Task;
     }
 
-    private static int[] Prepare(string document, string destination, bool publication)
+    private static PreparationResult Prepare(string document, string destination, bool publication)
     {
         string working = Path.Combine(Path.GetTempPath(), "ReportInterview-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(working);
@@ -135,14 +129,14 @@ internal static class PdfReview
                 RunPdfHelper(source, "--publication-word-copy", document, source);
             }
             ExportTaggedPdf(source, taggedPdf);
-            int[] linkPages = RunPdfHelper(candidate, taggedPdf, candidate, document);
+            PreparationResult result = RunPdfHelper(candidate, taggedPdf, candidate, document);
 
             // Stage next to the destination so the prepared file can be moved or replaced atomically.
             staged = Path.Combine(Path.GetDirectoryName(destination), Guid.NewGuid().ToString("N") + ".tmp");
             File.Copy(candidate, staged);
             if (File.Exists(destination)) File.Replace(staged, destination, null);
             else File.Move(staged, destination);
-            return linkPages;
+            return result;
         }
         finally
         {
@@ -197,7 +191,7 @@ internal static class PdfReview
         }
     }
 
-    private static int[] RunPdfHelper(string outputPath, params string[] arguments)
+    private static PreparationResult RunPdfHelper(string outputPath, params string[] arguments)
     {
         string helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReportPdf.exe");
         var start = new ProcessStartInfo(helper, String.Join(" ", arguments
@@ -224,9 +218,9 @@ internal static class PdfReview
                 throw new IOException("The local PDF helper did not return a result. Ask the reviewer to check the installation.");
             if (!result.ok || process.ExitCode != 0)
                 throw new IOException(result.message ?? "The local PDF helper could not prepare the report.");
-            if (result.linkPages == null || !File.Exists(outputPath))
+            if (result.linkPages == null || result.contentNotes == null || !File.Exists(outputPath))
                 throw new IOException("The local PDF helper did not finish preparing the report.");
-            return result.linkPages;
+            return result;
         }
     }
 }

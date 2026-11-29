@@ -11,10 +11,12 @@ Verified November 9, 2026.
 - Windows Installer's in-process AppSearch and LaunchConditions actions passed for the actual package, including OS and .NET detection.
 - Ran the native control tests again using the actual MSI-extracted executable and engine. All passed.
 
-## Verification limits
+## 3.0.0-beta.1 Windows checks
 
-A complete install, shortcut launch, repair and uninstall cycle could not be run in this sandbox. The administrative extraction attempt returned Windows Installer error 1601, with service access denied (0x80070005). Direct cabinet extraction, package checks and tests of the extracted application passed; the first full install on a normal Windows desktop remains to be verified.
+The Windows build tests the numbered workflow, saving and exporting a draft with a resized cover image, and repairs to PDF table header scopes. The installer test installs the previous public beta, runs the new MSI, verifies that the previous registration is removed and a saved draft file is preserved, and checks that **Finish** starts the installed app.
+
+## Verification limits
 
 The installer is unsigned. Windows/organization installation policy can affect whether it can be installed. It requires 64-bit Windows 10/11 and .NET Framework 4.8 or later; the MSI checks these prerequisites.
 
-Visual Word pagination and screen-reader behavior remain unverified. Template-package preservation tests pass, but the actual report and final public PDF still require Word and accessibility review. This version retains the first version's narrative-text scope; tables, images and nested headings are added in Word after export.
+Visual Word pagination and screen-reader behavior remain unverified. Template-package preservation tests pass, but the actual report and final public PDF still require Word and accessibility review. The optional cover image is set in Report Interview. Body images, tables, and nested headings are added in Word after export.

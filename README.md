@@ -10,10 +10,10 @@ A local Windows application that guides an author through a civil grand jury rep
 
 Requirements: **64-bit Windows 10 or Windows 11, with .NET Framework 4.8 or later**. Users do not need Go or Python installed.
 
-Download **v2.1.0-beta.2** from [GitHub Releases](https://github.com/bizzarri/Civil-Grand-Jury-Report-Writer/releases/tag/v2.1.0-beta.2). The beta packages are unsigned. Compare their SHA-256 hashes with `SHA256SUMS.txt`.
+Download **v3.0.0-beta.1** from [GitHub Releases](https://github.com/bizzarri/Civil-Grand-Jury-Report-Writer/releases/tag/v3.0.0-beta.1). The beta packages are unsigned. Compare their SHA-256 hashes with `SHA256SUMS.txt`.
 
-- **Installer:** Run `ReportInterview-2.1.0-beta.2-x64.msi`, then open **Report Interview** from the Start menu.
-- **Portable:** Extract `ReportInterview-2.1.0-beta.2-portable-x64.zip` to its own folder and run `ReportInterview.exe`. Keep the companion files together.
+- **Installer:** Run `ReportInterview-3.0.0-beta.1-x64.msi` and click **Finish** to open Report Interview.
+- **Portable:** Extract `ReportInterview-3.0.0-beta.1-portable-x64.zip` to its own folder and run `ReportInterview.exe`. Keep the companion files together.
 
 See the [release notes](RELEASE_NOTES.md) for the tested PDF review workflow.
 
@@ -94,7 +94,7 @@ if ($p.ExitCode -ne 0) { throw 'Native test failed; inspect work\native-test\FAI
 python .\source\verify_msi.py .\work\msi-test
 ```
 
-The Windows workflow builds the application and installer, runs the engine/native tests, verifies the MSI payload, and uploads the installer, checksums, portable ZIP and validation artifacts. Changing `VERSION` to an alpha version on `main` requests an alpha prerelease after all build checks pass. Maintainers can also run the workflow explicitly with `publish_alpha` or `publish_beta`. Beta publication requires a matching GitHub draft release. The publishing job verifies package checksums and tags the exact tested commit. Existing release tags are never overwritten. Stable publication is not enabled. It does not claim a completed install/repair/uninstall/upgrade test on a clean Windows desktop.
+The Windows workflow builds the application and installer, runs the engine/native tests, verifies the MSI payload, and uploads the installer, checksums, portable ZIP and validation artifacts. Changing `VERSION` to an alpha version on `main` requests an alpha prerelease after all build checks pass. Maintainers can also run the workflow explicitly with `publish_alpha` or `publish_beta`. Beta publication requires a matching GitHub draft release. The publishing job verifies package checksums and tags the exact tested commit. Existing release tags are never overwritten. Stable publication is not enabled. The Windows workflow also installs the previous release on a clean runner, upgrades it, checks draft retention, and verifies that **Finish** launches the installed app.
 
 ## Structure and contributions
 

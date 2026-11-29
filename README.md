@@ -19,9 +19,18 @@ See the [release notes](RELEASE_NOTES.md) for the tested PDF review workflow.
 
 The MSI installs for the current account, creates a Start menu shortcut and an entry in Windows Installed apps, and provides repair/removal when reopened. Uninstalling retains drafts and exported reports. Application files are installed at `%LOCALAPPDATA%\Programs\ReportInterview`; drafts are stored separately.
 
+## Report workflow
+
+Use the numbered buttons along the top of Report Interview. **Help → About** explains each step.
+
+1. **Write report** opens the choices to start, resume or import a draft.
+2. **Export Word** saves the report as a Word document. Finish editing and check accessibility in Word.
+3. **Review PDF** opens the finished Word document and produces a review copy.
+4. **Publication PDF** produces a clean PDF from the approved Word document. Recheck that PDF before publishing.
+
 ## Write a report
 
-1. Choose **Report Logic Matrix** or **New report** to start with facts and sources. Link facts to findings and findings to recommendations in the matrix. When ready, select **Open report** and enter the report details.
+1. Choose **1. Write report → New report** or **Report Logic Matrix** to start with facts and sources. Link facts to findings and findings to recommendations in the matrix. When ready, select **Open report** and enter the report details.
 2. Follow the sections in the left navigation. Each section includes its original template guidance. Optional empty sections are omitted from export.
 3. Enter findings with evidence references, then explicitly verify them. Editing a finding or its evidence resets its verification checkbox. Evidence notes stay in the draft and are not published.
 4. Enter recommendations with responsible entities, actions and timing; link them to supporting findings. A finding cannot be removed while recommendations reference it.

@@ -22,9 +22,16 @@ MSIEXEC = Path(os.environ["SystemRoot"]) / "System32" / "msiexec.exe"
 
 msi = ctypes.WinDLL("msi")
 msi.MsiQueryProductStateW.argtypes = [wintypes.LPCWSTR]
-msi.MsiOpenPackageExW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.UINT)]
-msi.MsiDoActionW.argtypes = [wintypes.UINT, wintypes.LPCWSTR]
-msi.MsiEnableLogW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.DWORD]
+user32 = ctypes.WinDLL("user32")
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
+window_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.EnumChildWindows.argtypes = [wintypes.HWND, window_callback, wintypes.LPARAM]
+user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user32.GetDlgCtrlID.argtypes = [wintypes.HWND]
+user32.GetParent.argtypes = [wintypes.HWND]
+user32.GetParent.restype = wintypes.HWND
 
 
 def product_code(package):
@@ -58,32 +65,55 @@ def processes():
     return {int(line) for line in result.stdout.splitlines() if line.strip().isdigit()}
 
 
-def test_launch_action():
-    # Invoke the same installed-file custom action used by the Finish button. This
-    # tests process creation without needing to click dialogs on the hosted runner.
-    msi.MsiSetInternalUI(2, None)
-    log = LOGS / "launch-action.log"
-    assert msi.MsiEnableLogW(0x1FFF, str(log), 0) == 0
-    session = wintypes.UINT()
-    try:
-        assert msi.MsiOpenPackageExW(str(NEW), 0, ctypes.byref(session)) == 0
-        for action in ("CostInitialize", "FileCost", "CostFinalize", "LaunchReportInterview"):
-            code = msi.MsiDoActionW(session, action)
-            if code:
-                raise RuntimeError(f"{action} failed with Windows Installer code {code}")
-    finally:
-        if session.value:
-            msi.MsiCloseHandle(session)
-        msi.MsiEnableLogW(0, None, 0)
-        if log.exists():
-            print(log.read_text(encoding="utf-16" if log.read_bytes().startswith(b"\xff\xfe") else "utf-8",
-                            errors="replace")[-3000:])
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        if processes():
-            return
-        time.sleep(0.25)
-    raise AssertionError("Finish custom action did not start Report Interview")
+def wait_for_control(process, title, label):
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline and process.poll() is None:
+        dialog = user32.FindWindowW(None, title)
+        if dialog:
+            matching = []
+
+            @window_callback
+            def match(control, _):
+                text = ctypes.create_unicode_buffer(256)
+                user32.SendMessageW(control, 0x000D, len(text), ctypes.addressof(text))  # WM_GETTEXT
+                if text.value.replace("&", "") == label:
+                    matching.append(control)
+                    return False
+                return True
+
+            user32.EnumChildWindows(dialog, match, 0)
+            if matching:
+                return matching[0]
+        time.sleep(0.2)
+    raise AssertionError(f"Installer control did not appear: {title} / {label}")
+
+
+def click(control):
+    # Notify the installer dialog that its button was clicked.
+    assert user32.PostMessageW(user32.GetParent(control), 0x0111, user32.GetDlgCtrlID(control), control)
+
+
+def upgrade_and_launch():
+    log = LOGS / "upgrade.log"
+    with subprocess.Popen([str(MSIEXEC), "/i", str(NEW), "/qf", "/norestart", "/l*v", str(log)]) as setup:
+        try:
+            click(wait_for_control(setup, "Install Report Interview", "Install"))
+            checkbox = wait_for_control(setup, "Report Interview setup complete", "Start Report Interview")
+            assert user32.SendMessageW(checkbox, 0x00F0, 0, 0) == 1  # BM_GETCHECK
+            assert not processes(), "Report Interview launched before Finish"
+            click(wait_for_control(setup, "Report Interview setup complete", "Finish"))
+            assert setup.wait(timeout=30) == 0
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if processes():
+                    return
+                time.sleep(0.25)
+            raise AssertionError("Finish did not start Report Interview")
+        except Exception:
+            setup.terminate()
+            if log.exists():
+                print(log.read_text(encoding="utf-16", errors="replace")[-14000:])
+            raise
 
 
 old_code, new_code = product_code(OLD), product_code(NEW)
@@ -100,14 +130,12 @@ try:
     run_installer("/i", OLD, "install-previous")
     assert msi.MsiQueryProductStateW(old_code) == 5
     assert installed_version() != VERSION
-    run_installer("/i", NEW, "upgrade")
+    upgrade_and_launch()
     assert msi.MsiQueryProductStateW(old_code) == -1, "Old MSI registration was not removed"
     assert msi.MsiQueryProductStateW(new_code) == 5
     assert installed_version() == VERSION
     assert (APP_HOME / "ReportInterview.exe").read_bytes() == (ROOT / "app" / "ReportInterview.exe").read_bytes()
     assert draft.read_bytes() == b"Synthetic saved draft sentinel"
-    assert not processes(), "Quiet setup unexpectedly launched the app"
-    test_launch_action()
     print("PASS: Installed the previous release, upgraded it, preserved the saved draft, and launched the installed app.")
 finally:
     try:

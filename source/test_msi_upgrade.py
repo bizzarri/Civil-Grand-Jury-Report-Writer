@@ -24,6 +24,7 @@ msi = ctypes.WinDLL("msi")
 msi.MsiQueryProductStateW.argtypes = [wintypes.LPCWSTR]
 msi.MsiOpenPackageExW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.UINT)]
 msi.MsiDoActionW.argtypes = [wintypes.UINT, wintypes.LPCWSTR]
+msi.MsiEnableLogW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.DWORD]
 
 
 def product_code(package):
@@ -61,13 +62,22 @@ def test_launch_action():
     # Invoke the same installed-file custom action used by the Finish button. This
     # tests process creation without needing to click dialogs on the hosted runner.
     msi.MsiSetInternalUI(2, None)
+    log = LOGS / "launch-action.log"
+    assert msi.MsiEnableLogW(0x1FFF, str(log), 0) == 0
     session = wintypes.UINT()
-    assert msi.MsiOpenPackageExW(str(NEW), 1, ctypes.byref(session)) == 0
     try:
+        assert msi.MsiOpenPackageExW(str(NEW), 0, ctypes.byref(session)) == 0
         for action in ("CostInitialize", "FileCost", "CostFinalize", "LaunchReportInterview"):
-            assert msi.MsiDoActionW(session, action) == 0, action
+            code = msi.MsiDoActionW(session, action)
+            if code:
+                raise RuntimeError(f"{action} failed with Windows Installer code {code}")
     finally:
-        msi.MsiCloseHandle(session)
+        if session.value:
+            msi.MsiCloseHandle(session)
+        msi.MsiEnableLogW(0, None, 0)
+        if log.exists():
+            print(log.read_text(encoding="utf-16" if log.read_bytes().startswith(b"\xff\xfe") else "utf-8",
+                            errors="replace")[-3000:])
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         if processes():

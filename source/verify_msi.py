@@ -60,7 +60,8 @@ for e in events:
 assert properties["LAUNCHREPORTINTERVIEW"] == "1"
 launch_control = dialog_controls["ExitDlg", "LaunchReportInterview"]
 assert launch_control[2] == "CheckBox" and launch_control[8] == "LAUNCHREPORTINTERVIEW"
-assert ("LaunchReportInterview", "210", "File1") in {tuple(row[:3]) for row in rows("CustomAction")}
+launch_action = next(row for row in rows("CustomAction") if row[0] == "LaunchReportInterview")
+assert launch_action[1:4] == ["226", "INSTALLDIR", '"[INSTALLDIR]ReportInterview.exe"']
 assert "LaunchReportInterview" not in execute
 finish = sorted((e for e in events if e[:2] == ["ExitDlg", "Finish"]), key=lambda row: int(row[5]))
 assert [(e[2], e[3]) for e in finish] == [("DoAction", "LaunchReportInterview"), ("EndDialog", "Return")]

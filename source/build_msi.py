@@ -165,8 +165,9 @@ for name, title, body in [
             (name, first, "Show", "NOT Installed AND NOT REMOVE"),
             (name, first, "Enable", "NOT Installed AND NOT REMOVE"),
         ])
-        # Type 18 runs the installed EXE. Async + continue lets setup close while the app stays open.
-        add("CustomAction", [("LaunchReportInterview", 18 + 192, "File1", None)])
+        # Type 34 runs the installed EXE from the resolved application directory.
+        # Async + continue lets setup close while the app stays open.
+        add("CustomAction", [("LaunchReportInterview", 34 + 192, "INSTALLDIR", '"[INSTALLDIR]ReportInterview.exe"')])
         event(name, "Finish", "DoAction", "LaunchReportInterview",
               condition='LAUNCHREPORTINTERVIEW = "1" AND NOT Installed AND NOT REMOVE')
     event(name, "Finish", "EndDialog", "Return", 2)

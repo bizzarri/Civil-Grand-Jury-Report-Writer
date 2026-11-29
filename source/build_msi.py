@@ -36,6 +36,7 @@ si.Persist()
 add("Property", [
     ("UpgradeCode", UPGRADE), ("INSTALLLEVEL", "1"), ("DefaultUIFont", "Normal"),
     ("ARPCOMMENTS", "Release for testing. Guided local report authoring. No AI or cloud processing."),
+    ("LAUNCHREPORTINTERVIEW", "1"),
     ("ARPNOMODIFY", "1"), ("ARPINSTALLLOCATION", "[INSTALLDIR]"),
     ("SecureCustomProperties", "OLDERPRODUCTS;NEWERPRODUCTS;NETRELEASE;WINDOWSBUILD"),
 ])
@@ -90,7 +91,15 @@ add("LaunchCondition", [
 ])
 # Reuse the Windows Installer standard file, shortcut, registry, repair and removal actions.
 execute = list(sequence.InstallExecuteSequence)
-execute = [(a, c, 500 if a == "LaunchConditions" else n) for a, c, n in execute]
+execute = [(a, c, 500 if a == "LaunchConditions" else n) for a, c, n in execute
+           if a not in ("FindRelatedProducts", "RemoveExistingProducts")]
+# Detect related products in quiet installs too. Remove them inside the rollback
+# transaction before installing files into the shared per-user application folder.
+initialize = next(number for action, _, number in execute if action == "InstallInitialize")
+execute.extend([
+    ("FindRelatedProducts", None, 200),
+    ("RemoveExistingProducts", "OLDERPRODUCTS AND NOT Installed", initialize + 1),
+])
 add("InstallExecuteSequence", execute)
 add("AdminExecuteSequence", sequence.AdminExecuteSequence)
 add("InstallUISequence", [("FindRelatedProducts", None, 200), ("AppSearch", None, 400),
@@ -106,8 +115,8 @@ def text(dlg, key, x, y, w, h, text):
 def button(dlg, key, x, text, next_key=None):
     add("Control", [(dlg, key, "PushButton", x, 212, 85, 22, 3, None, text, next_key, None)])
 
-def event(dlg, control, event, arg, order=1):
-    add("ControlEvent", [(dlg, control, event, arg, "1", order)])
+def event(dlg, control, event, arg, order=1, condition="1"):
+    add("ControlEvent", [(dlg, control, event, arg, condition, order)])
 
 def dialog(name, title, first, default, cancel):
     add("Dialog", [(name, 50, 50, 380, 250, 3, title, first, default, cancel)])
@@ -117,6 +126,7 @@ text("WelcomeDlg", "Title", 20, 18, 340, 35, "{\\Heading}Report Interview " + VE
 text("WelcomeDlg", "Body", 20, 65, 340, 128,
      "RELEASE FOR TESTING. Install the native Windows report authoring application for your account.\r\n\r\n"
      "No browser, web server, Python installation, AI or cloud connection is required.\r\n\r\n"
+     "Close Report Interview before installing. Setup replaces earlier MSI installations for your account.\r\n\r\n"
      "Your existing drafts are not modified. After installation, use File > Import existing draft to bring in a browser-version draft.")
 button("WelcomeDlg", "Install", 180, "&Install", "Cancel")
 button("WelcomeDlg", "Cancel", 275, "Cancel", "Install")
@@ -136,15 +146,30 @@ event("MaintenanceDlg", "Remove", "[REMOVE]", "ALL")
 event("MaintenanceDlg", "Remove", "EndDialog", "Return", 2)
 event("MaintenanceDlg", "Cancel", "EndDialog", "Exit")
 for name, title, body in [
-    ("ExitDlg", "Report Interview setup complete", "Setup completed successfully.\r\n\r\nAfter installation or repair, open Report Interview from the Windows Start menu.\r\n\r\nYour saved drafts are retained when the application is removed."),
+    ("ExitDlg", "Report Interview setup complete", "Setup completed successfully.\r\n\r\nAfter installation or repair, Report Interview is available from the Windows Start menu."),
     ("ErrorDlg", "Setup did not complete", "Setup could not complete. No report drafts have been removed.\r\n\r\nIf your organization restricts software installation, contact your administrator."),
     ("CancelDlg", "Setup canceled", "Setup was canceled. Your saved report drafts have not been removed."),
 ]:
-    dialog(name, title, "Finish", "Finish", "Finish")
+    first = "LaunchReportInterview" if name == "ExitDlg" else "Finish"
+    dialog(name, title, first, "Finish", "Finish")
     text(name, "Title", 20, 18, 340, 35, "{\\Heading}" + title)
     text(name, "Body", 20, 65, 340, 130, body)
-    button(name, "Finish", 275, "Finish", "Finish")
-    event(name, "Finish", "EndDialog", "Return")
+    button(name, "Finish", 275, "Finish", first)
+    if name == "ExitDlg":
+        add("CheckBox", [("LAUNCHREPORTINTERVIEW", "1")])
+        add("Control", [(name, first, "CheckBox", 20, 170, 340, 24, 3, "LAUNCHREPORTINTERVIEW",
+                         "&Start Report Interview", "Finish", None)])
+        add("ControlCondition", [
+            (name, first, "Hide", "Installed OR REMOVE"),
+            (name, first, "Disable", "Installed OR REMOVE"),
+            (name, first, "Show", "NOT Installed AND NOT REMOVE"),
+            (name, first, "Enable", "NOT Installed AND NOT REMOVE"),
+        ])
+        # Type 18 runs the installed EXE. Async + continue lets setup close while the app stays open.
+        add("CustomAction", [("LaunchReportInterview", 18 + 192, "File1", None)])
+        event(name, "Finish", "DoAction", "LaunchReportInterview",
+              condition='LAUNCHREPORTINTERVIEW = "1" AND NOT Installed AND NOT REMOVE')
+    event(name, "Finish", "EndDialog", "Return", 2)
 cab.commit(db)
 db.Commit()
 print(MSI)

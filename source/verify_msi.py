@@ -44,15 +44,27 @@ assert len(rows("Shortcut")) == 1
 for shortcut in rows("Shortcut"):
     assert shortcut[1] in directories and shortcut[3] in components
 assert rows("Registry")[0][1] == "1"  # HKCU.
-assert "RemoveFiles" in {r[0] for r in rows("InstallExecuteSequence")}
-assert "CreateShortcuts" in {r[0] for r in rows("InstallExecuteSequence")}
+execute = {action: (condition, int(number)) for action, condition, number in rows("InstallExecuteSequence")}
+assert "CreateShortcuts" in execute
+assert execute["FindRelatedProducts"][1] < execute["LaunchConditions"][1]
+assert execute["InstallInitialize"][1] < execute["RemoveExistingProducts"][1] < execute["RemoveFiles"][1]
+assert execute["RemoveExistingProducts"][0] == "OLDERPRODUCTS AND NOT Installed"
 assert "NETRELEASE" in {r[0] for r in rows("AppSearch")}
 dialog_controls = {(r[0], r[1]): r for r in rows("Control")}
 for dialog in rows("Dialog"):
     for key in dialog[7:10]:
         assert not key or (dialog[0], key) in dialog_controls
-for e in rows("ControlEvent"):
+events = rows("ControlEvent")
+for e in events:
     assert (e[0], e[1]) in dialog_controls
+assert properties["LAUNCHREPORTINTERVIEW"] == "1"
+launch_control = dialog_controls["ExitDlg", "LaunchReportInterview"]
+assert launch_control[2] == "CheckBox" and launch_control[8] == "LAUNCHREPORTINTERVIEW"
+assert ("LaunchReportInterview", "210", "File1") in {tuple(row[:3]) for row in rows("CustomAction")}
+assert "LaunchReportInterview" not in execute
+finish = sorted((e for e in events if e[:2] == ["ExitDlg", "Finish"]), key=lambda row: int(row[5]))
+assert [(e[2], e[3]) for e in finish] == [("DoAction", "LaunchReportInterview"), ("EndDialog", "Return")]
+assert finish[0][4] == 'LAUNCHREPORTINTERVIEW = "1" AND NOT Installed AND NOT REMOVE'
 
 # Read the actual embedded cabinet with the Windows Installer read-only API.
 msi = ctypes.WinDLL("msi")

@@ -17,7 +17,7 @@ Download **v2.1.0-beta.2** from [GitHub Releases](https://github.com/bizzarri/Ci
 
 See the [release notes](RELEASE_NOTES.md) for the tested PDF review workflow.
 
-The MSI installs for the current account, creates a Start menu shortcut and an entry in Windows Installed apps, and provides repair/removal when reopened. Uninstalling retains drafts and exported reports. Application files are installed at `%LOCALAPPDATA%\Programs\ReportInterview`; drafts are stored separately.
+The MSI installs for the current account and replaces earlier Report Interview MSI installations for that account. Close Report Interview before upgrading. Leave **Start Report Interview** checked and click **Finish** to open the app, or clear it to start the app later from the Start menu. Reopen the same MSI to repair or uninstall. Uninstalling retains drafts and exported reports. Application files are installed at `%LOCALAPPDATA%\Programs\ReportInterview`; drafts are stored separately.
 
 ## Report workflow
 
